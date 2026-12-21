@@ -1,0 +1,33 @@
+# =============================================================================
+# 小黄账（Yellow Ledger）—— 未来可选部署方案（Docker Compose）
+#
+# ⚠️ 重要：开发阶段不依赖 Docker 和 Docker Compose！
+#   - 本地开发请直接使用本机已安装的 MySQL 8 + Python venv + Vite dev server；
+#   - 本文件仅作为未来可选的容器化部署方案预留，不参与开发、联调、测试或验收；
+#   - 当前仅保留 MySQL 服务示例，后端/前端镜像与编排可在真正需要部署时再补充；
+#   - 使用本文件时不要与本机 3306 上的开发用 MySQL 同时运行。
+#
+# 未来可选用法：docker compose -f deploy/docker-compose.yml --profile optional up -d
+# =============================================================================
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: yellow-ledger-mysql
+    restart: unless-stopped
+    profiles: ["optional"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 deploy/.env 中设置 MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: yellow_ledger
+      MYSQL_USER: yellow_user
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?请在 deploy/.env 中设置 MYSQL_PASSWORD}
+      TZ: UTC
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_ai_ci
+
+volumes:
+  mysql_data:

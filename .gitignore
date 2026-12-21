@@ -1,0 +1,26 @@
+# Python / 后端
+backend/.venv/
+backend/.env
+backend/**/__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+.coverage
+htmlcov/
+
+# Node / 前端
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.local
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+
+# WorkBuddy 工作区元数据
+.workbuddy/
