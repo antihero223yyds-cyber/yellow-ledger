@@ -2,6 +2,7 @@
 
 用法（在 backend 目录）：
   python -m app.cli create-admin --username admin --email admin@example.com --password "Admin@12345"
+  python -m app.cli reset-password --username admin --password "NewPass@12345"   # 忘记密码时在数据库直接重置
   python -m app.cli purge-expired-drafts
   python -m app.cli purge-ai-logs [--days 30]
 """
@@ -50,6 +51,35 @@ def create_admin(args) -> int:
         db.close()
 
 
+def reset_password(args) -> int:
+    """忘记密码时重置：密码只保存 Argon2id 哈希，无法找回原文，只能用此命令换成新密码。"""
+    db = SessionLocal()
+    try:
+        if not args.username and not args.email:
+            print("请提供 --username 或 --email")
+            return 1
+        stmt = select(User)
+        if args.username:
+            stmt = stmt.where(func.lower(User.username) == args.username.strip().lower())
+        else:
+            stmt = stmt.where(User.email == args.email.strip().lower())
+        user = db.scalar(stmt)
+        if user is None:
+            print("未找到该用户")
+            return 1
+        pwd = args.password or ""
+        if len(pwd) < 8 or len(pwd) > 64 or pwd.strip() != pwd:
+            print("新密码需为 8-64 位，且首尾不能有空格")
+            return 1
+        user.password_hash = hash_password(pwd)
+        user.token_version = user.token_version + 1  # 让旧登录会话全部失效
+        db.commit()
+        print(f"已重置 {user.username} 的密码，旧登录会话已失效")
+        return 0
+    finally:
+        db.close()
+
+
 def purge_expired_drafts(_args) -> int:
     db = SessionLocal()
     try:
@@ -86,6 +116,12 @@ def main(argv=None) -> int:
     p_admin.add_argument("--email", required=True)
     p_admin.add_argument("--password", required=True)
     p_admin.set_defaults(func=create_admin)
+
+    p_reset = sub.add_parser("reset-password", help="忘记密码时重置指定用户密码（密码为哈希保存，不可找回）")
+    p_reset.add_argument("--username", default=None)
+    p_reset.add_argument("--email", default=None)
+    p_reset.add_argument("--password", required=True)
+    p_reset.set_defaults(func=reset_password)
 
     p_drafts = sub.add_parser("purge-expired-drafts", help="清理一天前已取消/过期/已确认的草稿")
     p_drafts.set_defaults(func=purge_expired_drafts)

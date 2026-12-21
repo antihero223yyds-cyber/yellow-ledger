@@ -44,7 +44,7 @@
 │   │   ├── models/           # SQLAlchemy 模型（users/ledgers/categories/transactions/budgets/rates/ai/notifications/system_settings）
 │   │   ├── services/         # 权限、交易与退款、预算、统计、汇率、规则解析、AI 草稿、助手、报告、通知、序列化
 │   │   ├── schemas.py        # Pydantic 请求模型
-│   │   ├── cli.py            # create-admin / purge-expired-drafts / purge-ai-logs
+│   │   ├── cli.py            # create-admin / reset-password / purge-expired-drafts / purge-ai-logs
 │   │   └── main.py           # 应用入口、统一异常响应、CORS
 │   ├── alembic/              # 初始迁移（18 张表）
 │   ├── scripts/              # seed_demo.py（可选演示数据）、e2e_ui_smoke.py（Chrome Headless 冒烟）
@@ -148,6 +148,19 @@ cd backend
 | `SUPPORTED_CURRENCIES` | 支持币种（CNY、USD、HKD、EUR、JPY、GBP、SGD、AUD、CAD、KRW、THB、MYR） |
 
 真实密钥只保存在本地 `.env`（已被 `.gitignore` 忽略），不提交版本库、不在前端或后台页面明文展示。
+
+## 忘记密码怎么办
+
+密码使用 **Argon2id 单向哈希**保存（`users.password_hash` 形如 `$argon2id$...`），数据库里**没有明文、也无法还原**原密码，"从数据库找回原密码"并不成立。正确做法是在本机终端重置为新密码（需能访问本机 MySQL）：
+
+```bash
+cd backend
+.venv/Scripts/python -m app.cli reset-password --username admin --password "NewPass@12345"
+```
+
+- 也支持 `--email you@example.com` 定位账号；新密码需 8–64 位、首尾无空格。
+- 重置会递增 `token_version`，使该账号**所有已登录会话立即失效**，之后用新密码重新登录即可，原有账单数据不受影响。
+- 该命令只面向本机运维（直接改库），不对公网提供 HTTP 接口。
 
 ## 6. 核心设计约定
 
