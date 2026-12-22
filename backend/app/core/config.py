@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     AI_LOG_RETENTION_DAYS: int = 30
 
     CORS_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    # 可选：正则形式允许的来源，适配 Vercel 预览域名（例如 https://.*\.vercel\.app）
+    CORS_ORIGIN_REGEX: str = ""
     RATE_LIMIT_ENABLED: bool = True
     LOGIN_RATE_LIMIT: int = 15
     AI_RATE_LIMIT_PER_MINUTE: int = 20
@@ -40,7 +42,8 @@ class Settings(BaseSettings):
 
     @property
     def cors_origin_list(self) -> list[str]:
-        return [x.strip() for x in self.CORS_ORIGINS.split(",") if x.strip()]
+        # 浏览器 Origin 不带末尾斜杠，这里统一去掉避免配置了却匹配不上
+        return [x.strip().rstrip("/") for x in self.CORS_ORIGINS.split(",") if x.strip()]
 
     @property
     def supported_currencies(self) -> tuple[str, ...]:

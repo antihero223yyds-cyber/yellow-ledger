@@ -24,6 +24,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
+        allow_origin_regex=settings.CORS_ORIGIN_REGEX.strip() or None,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -73,10 +74,11 @@ def create_app() -> FastAPI:
 
     @app.get("/", include_in_schema=False)
     def root_landing():
-        """直接打开后端地址时给出明确指引（应用页面在前端 5173 端口）。"""
+        """直接打开后端地址时给出明确指引（前端页面由 Vercel 或本地 5173 提供）。"""
         from fastapi.responses import HTMLResponse
 
-        html = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+        if settings.ENV != "production":
+            html = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
 <title>小黄账 后端服务</title>
 <style>body{font-family:system-ui,'Microsoft YaHei',sans-serif;background:#fffbf2;color:#2f2a1f;margin:0;padding:48px 16px}
 .box{max-width:560px;margin:0 auto;background:#fff;border:1px solid #f0e6d2;border-radius:16px;padding:28px 30px;box-shadow:0 10px 30px rgba(160,120,20,.08)}
@@ -87,6 +89,18 @@ code{background:#fff4cc;padding:2px 6px;border-radius:6px}.tip{background:#fff8e
 <p>请打开前端页面：<a href="http://127.0.0.1:5173/">http://127.0.0.1:5173/</a></p>
 <p>接口文档（Swagger）：<a href="/api/docs">http://127.0.0.1:8000/api/docs</a><br>健康检查：<code>/api/v1/health</code></p>
 <div class="tip">如果前端 5173 打不开：请在 <code>frontend</code> 目录执行 <code>npm run dev</code>；若 5173 可打开但空白，请按 <code>Ctrl + F5</code> 强制刷新，或直接访问 <code>http://127.0.0.1:5173/login</code>。</div>
+</div></body></html>"""
+        else:
+            html = """<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">
+<title>小黄账 后端服务</title>
+<style>body{font-family:system-ui,'Microsoft YaHei',sans-serif;background:#fffbf2;color:#2f2a1f;margin:0;padding:48px 16px}
+.box{max-width:560px;margin:0 auto;background:#fff;border:1px solid #f0e6d2;border-radius:16px;padding:28px 30px;box-shadow:0 10px 30px rgba(160,120,20,.08)}
+h1{font-size:22px;margin:0 0 6px}p{line-height:1.8;color:#5e5543}a{color:#a67600;font-weight:700}
+code{background:#fff4cc;padding:2px 6px;border-radius:6px}.tip{background:#fff8e6;border:1px dashed #f0c36d;border-radius:10px;padding:12px 14px;margin-top:16px}</style></head><body><div class="box">
+<h1>小黄账 · 后端 API 服务运行中</h1>
+<p>这是后端接口服务，<strong>用户页面在 Vercel 前端域名打开</strong>（不在这个地址）。</p>
+<p>接口文档（Swagger）：<a href="/api/docs">/api/docs</a><br>健康检查：<code>/api/v1/health</code></p>
+<div class="tip">云端免费实例在 15 分钟无访问后会休眠，下一次请求需要约 1 分钟唤醒，请耐心等待后重试。</div>
 </div></body></html>"""
         return HTMLResponse(html)
 

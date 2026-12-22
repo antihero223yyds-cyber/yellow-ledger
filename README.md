@@ -30,7 +30,7 @@
 - **后端**：Python 3.13、FastAPI、SQLAlchemy 2、Alembic、MySQL 8（PyMySQL 驱动）、Pydantic v2、PyJWT、argon2-cffi、httpx、pytest
 - **前端**：Vue 3、TypeScript、Vite 6、Element Plus、@element-plus/icons-vue、Pinia、Vue Router、Axios、ECharts
 - **数据库**：MySQL 8.0.37（本机已安装并运行，字符集 `utf8mb4`）
-- **部署**：本地直接运行。**开发阶段不依赖 Docker 和 Docker Compose**；`deploy/docker-compose.yml` 仅作为未来可选部署方案预留，不参与开发、联调、测试与验收
+- **部署**：本地直接运行（开发阶段不依赖 Docker / Docker Compose）；云端部署采用 **前端 Vercel + 后端 Render 免费 Web Service + TiDB Cloud Starter（MySQL 兼容）+ 可选 DeepSeek**，详见 [docs/DEPLOY.md](docs/DEPLOY.md) 与根目录 `render.yaml`
 
 ## 3. 目录结构
 
@@ -50,21 +50,25 @@
 │   ├── scripts/              # seed_demo.py（可选演示数据）、e2e_ui_smoke.py（Chrome Headless 冒烟）
 │   ├── tests/                # pytest（真实 MySQL 测试库 yellow_ledger_test）
 │   ├── requirements.txt
+│   ├── start.sh              # 云端启动脚本（alembic upgrade head → uvicorn）
 │   ├── .env.example          # 环境变量模板（真实 .env 不提交）
 │   └── alembic.ini
 ├── frontend/                 # Vue 3 + TS 前端
 │   ├── src/
-│   │   ├── api/              # Axios 封装（自动附带令牌、401 自动刷新并重试、错误统一为 ApiError）
+│   │   ├── api/              # Axios 封装（VITE_API_BASE_URL 可配置、自动附带令牌、401 自动刷新并重试）
 │   │   ├── stores/           # Pinia：auth、ledger
 │   │   ├── layouts/          # MainLayout（侧边栏 / 顶栏通知 / 移动端底部导航）
 │   │   ├── views/            # Dashboard、SmartEntry、Transactions、TransactionDetail、Statistics、Budgets、Assistant、Ledgers、Members、Categories、Profile、Admin、Login、Register
 │   │   ├── components/       # EChart 封装
 │   │   ├── utils/            # 金额/日期格式化、图标与颜色、提示与复制
 │   │   └── router/
+│   ├── vercel.json           # Vercel SPA 重写（子路径刷新不 404）
+│   ├── .env.example          # VITE_API_BASE_URL 模板
 │   ├── vite.config.ts        # 开发/预览代理 /api -> 127.0.0.1:8000
 │   └── package.json
 ├── deploy/                   # 未来可选 Docker Compose（当前不使用）
-├── docs/                     # TESTING.md 与 screenshots/
+├── docs/                     # TESTING.md、DEPLOY.md 与 screenshots/
+├── render.yaml               # Render Blueprint（后端免费 Web Service）
 └── README.md
 ```
 
@@ -284,3 +288,18 @@ LLM_MODEL=deepseek-chat
 ## 9. Docker 说明
 
 **开发阶段不需要 Docker / Docker Compose**：后端直接连接本机 MySQL 8，前端使用 Vite，测试与验收也不依赖容器。`deploy/docker-compose.yml` 仅保留一个使用 `optional` profile 的 MySQL 8 示例，供未来真正需要容器化部署时再扩展（详见 `deploy/README.md`）。
+
+## 10. 云端部署（方案 A：Vercel + Render + TiDB Cloud，免费）
+
+> 完整分步操作、截图级细节、安全清单与排查表见 **[docs/DEPLOY.md](docs/DEPLOY.md)**。概览：
+
+| 组件 | 托管 | 免费额度要点 |
+| --- | --- | --- |
+| 前端 `frontend/` | **Vercel**（Hobby 免费） | Root Directory 设为 `frontend`，Framework 选 Vite；配置 `VITE_API_BASE_URL=https://<后端>.onrender.com/api/v1`；`frontend/vercel.json` 处理 SPA 重写 |
+| 后端 `backend/` | **Render** 免费 Web Service | 用根目录 `render.yaml` Blueprint 或手动创建（Root `backend`、Build `pip install -r requirements.txt`、Start `bash start.sh`、Health `/api/v1/health`）；15 分钟无访问休眠，唤醒约 1 分钟 |
+| 数据库 | **TiDB Cloud Starter**（MySQL 兼容） | 5 GiB 存储 + 50M RU/月；`DATABASE_URL` 必须带 `ssl_ca=/etc/ssl/certs/ca-certificates.crt&ssl_verify_cert=true&ssl_verify_identity=true` |
+| 大模型（可选） | DeepSeek API 或后台填写 | 云端**访问不到本机 Ollama**；不配置时用本地规则 + 统计事实模板；管理员密码、`JWT_SECRET`、CORS 只放线上新值 |
+
+- 线上是空库：首次部署后执行 `python -m app.cli create-admin --username admin --email 你的邮箱 --password "强密码"`（Render Shell 或本机指向 TiDB 执行）。
+- 前端域名拿到后，把 Render 的 `CORS_ORIGINS` 改成 `https://<项目>.vercel.app`（可另配 `CORS_ORIGIN_REGEX=https://.*\.vercel\.app` 兼容预览域名）。
+- 本地开发不受影响：不配 `VITE_API_BASE_URL` 时仍走 Vite 代理 `/api -> 127.0.0.1:8000`。

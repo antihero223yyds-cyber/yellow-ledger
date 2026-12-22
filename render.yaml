@@ -1,0 +1,43 @@
+# Render Blueprint：一键创建小黄账后端（FastAPI）免费 Web Service
+# 用法：Render 控制台 → New → Blueprint → 选择 GitHub 仓库 antihero223yyds-cyber/yellow-ledger
+#       然后按提示填写标记为 sync: false 的两个环境变量（DATABASE_URL、CORS_ORIGINS）
+services:
+  - type: web
+    name: yellow-ledger-api
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: bash start.sh
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12.7"
+      - key: ENV
+        value: production
+      # TiDB Cloud Starter 的连接串（含 ssl 参数），在 Render 控制台手动填写
+      - key: DATABASE_URL
+        sync: false
+      # 首次创建时自动生成随机强密钥
+      - key: JWT_SECRET
+        generateValue: true
+      # 前端 Vercel 域名，例如 https://yellow-ledger.vercel.app（多个用英文逗号分隔）
+      - key: CORS_ORIGINS
+        sync: false
+      # 兼容 Vercel 预览域名（每次 PR/分支部署域名都会变化）
+      - key: CORS_ORIGIN_REGEX
+        value: "https://.*\\.vercel\\.app"
+      - key: RATE_LIMIT_ENABLED
+        value: "true"
+      - key: ALLOW_REGISTRATION_WITHOUT_INVITE
+        value: "false"
+      - key: AI_LOG_RETENTION_DAYS
+        value: "30"
+      # 可选：大模型接入。留空则使用本地规则解析 + 统计事实模板（也可部署后在管理后台填写，密钥加密入库）
+      - key: LLM_API_KEY
+        sync: false
+      - key: LLM_BASE_URL
+        value: "https://api.deepseek.com"
+      - key: LLM_MODEL
+        value: "deepseek-chat"
