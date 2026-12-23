@@ -200,6 +200,13 @@ def budget_progress(db: Session, ledger: Ledger, budget: Budget, target_date: da
     status, orange = _status(usage, budget.warning_threshold)
     total_days = (pe - ps).days + 1
     elapsed_days = (target_date - ps).days + 1
+    remaining_amount = amount - spent
+    # 后续还剩几天（不含今天已过部分）：12-23 对 12-31 结束的周期 = 8 天
+    remaining_days = max((pe - target_date).days, 0)
+    daily_allowance = None
+    if remaining_days > 0:
+        # 剩余天数内平均每天还能花多少；已超支则为 0.00
+        daily_allowance = fmt_money(max(remaining_amount, Decimal("0")) / Decimal(remaining_days))
     forecast = None
     if elapsed_days >= 1 and spent > 0:
         projected = (spent / Decimal(elapsed_days) * Decimal(total_days)).quantize(Decimal("0.000001"))
@@ -223,7 +230,9 @@ def budget_progress(db: Session, ledger: Ledger, budget: Budget, target_date: da
         "period_end": pe.isoformat(),
         "spent": fmt_money(max(spent, Decimal("0"))),
         "raw_spent": fmt_money(spent),
-        "remaining": fmt_money(amount - spent),
+        "remaining": fmt_money(remaining_amount),
+        "remaining_days": remaining_days,
+        "daily_allowance": daily_allowance,
         "usage_percent": usage,
         "status": status,
         "warning_threshold": budget.warning_threshold,

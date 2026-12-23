@@ -213,6 +213,7 @@ def message_out(m: AiMessage) -> dict:
         "role": m.role,
         "content": m.content,
         "facts": m.facts,
+        "generated_by": getattr(m, "generated_by", None),
         "created_at": iso_z(m.created_at),
     }
 

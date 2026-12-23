@@ -230,7 +230,10 @@ def generate_report(db: Session, user: User, payload: ReportIn) -> dict:
     )
     db.add(conv)
     db.flush()
-    db.add(AiMessage(conversation_id=conv.id, role="assistant", content=narrative, facts={"report": facts}))
+    db.add(AiMessage(
+        conversation_id=conv.id, role="assistant", content=narrative, facts={"report": facts},
+        generated_by=generated_by,
+    ))
     conv.updated_at = utcnow()
     db.commit()
     db.refresh(conv)

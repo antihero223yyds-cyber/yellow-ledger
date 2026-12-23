@@ -45,7 +45,7 @@
                 <div class="msg-bubble">
                   <div class="msg-text">{{ m.content }}</div>
                   <div v-if="m.role === 'assistant' && m.facts" class="msg-foot">
-                    <span class="muted small">{{ m.generated_by === 'llm' ? '大模型基于统计事实润色' : '统计事实模板回答' }}</span>
+                    <span v-if="m.generated_by" class="muted small">{{ m.generated_by === 'llm' ? '大模型基于统计事实润色' : '统计事实模板回答' }}</span>
                     <span class="link small" @click="toggleFacts(m)">{{ expanded.has(m) ? '收起统计依据' : '查看统计依据' }}</span>
                   </div>
                   <pre v-if="m.role === 'assistant' && m.facts && expanded.has(m)" class="facts-pre">{{ pretty(m.facts) }}</pre>

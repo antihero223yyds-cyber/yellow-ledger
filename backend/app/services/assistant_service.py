@@ -76,12 +76,32 @@ def _budget_label(b: dict) -> str:
     return b["category_name"]
 
 
-def _answer_budget(ledger: Ledger, items: list[dict], category: Category | None, text: str) -> tuple[dict, str]:
+def _budget_allowance_suffix(b: dict, cur: str) -> str:
+    """预算条目附带的剩余天数 / 每天可花额度说明。"""
+    days = b.get("remaining_days")
+    daily = b.get("daily_allowance")
+    if days is None:
+        return ""
+    if days <= 0:
+        return f"；本周期今天（{b['period_end']}）结束，无后续每日额度"
+    try:
+        remaining = float(b.get("remaining") or 0)
+    except (TypeError, ValueError):
+        remaining = 0.0
+    if remaining <= 0:
+        return f"；预算已用完或超支，后续 {days} 天每天可花约 {_amt('0', cur)}"
+    if daily is None:
+        return f"；周期还剩 {days} 天"
+    return f"；按周期剩余 {days} 天（截至 {b['period_end']}）平均，之后每天最多可花约 {_amt(daily, cur)}"
+
+
+def _answer_budget(ledger: Ledger, items: list[dict], category: Category | None, text: str,
+                   focus_allowance: bool = False) -> tuple[dict, str]:
     target = category.name if category is not None else None
     if target:
         items = [i for i in items if i["category_name"] == target]
     facts = {
-        "query": "budget_remaining",
+        "query": "budget_allowance" if focus_allowance else "budget_remaining",
         "ledger": ledger.name,
         "date": None,
         "category_filter": target,
@@ -96,12 +116,15 @@ def _answer_budget(ledger: Ledger, items: list[dict], category: Category | None,
         )
         return facts, msg
     lines = []
+    if focus_allowance:
+        lines.append("按预算周期剩余天数折算（不含已经过去的日期）：")
     for b in items:
         cur = b["currency"]
         status_cn = {"normal": "正常", "yellow": "接近上限", "orange": "预警", "exceeded": "已超支"}.get(b["status"], b["status"])
         lines.append(
             f"{b['category_name']}：预算 {_amt(b['amount'], cur)}，已用 {_amt(b['spent'], cur)}（{_pct(b['usage_percent'])}），"
-            f"剩余 {_amt(b['remaining'], cur)}，状态：{status_cn}（周期 {b['period_start']} 至 {b['period_end']}）。"
+            f"剩余 {_amt(b['remaining'], cur)}，状态：{status_cn}（周期 {b['period_start']} 至 {b['period_end']}）"
+            f"{_budget_allowance_suffix(b, cur)}。"
         )
     return facts, "\n".join(lines)
 
@@ -124,6 +147,8 @@ def _answer_forecast(ledger: Ledger, items: list[dict], category: Category | Non
                 "period_end": b["period_end"],
                 "elapsed_days": b["elapsed_days"],
                 "total_days": b["total_days"],
+                "remaining_days": b.get("remaining_days"),
+                "daily_allowance": b.get("daily_allowance"),
                 "forecast": b["forecast"],
             }
             for b in items
@@ -139,10 +164,11 @@ def _answer_forecast(ledger: Ledger, items: list[dict], category: Category | Non
             lines.append(f"{b['category_name']}：周期刚开始或暂无有效消费数据，暂不给出预测。")
             continue
         remark = "可能超出预算" if f["projected_exceed"] else "预计仍在预算内"
+        extra = _budget_allowance_suffix(b, cur)
         lines.append(
             f"{b['category_name']}：按目前已过 {f['elapsed_days']}/{f['total_days']} 天的日均支出推算，"
             f"本周期预计支出约 {_amt(f['projected_spent'], cur)}，{remark}（预算 {_amt(b['amount'], cur)}，"
-            f"预计差额 {_amt(f['projected_diff'], cur)}）。该结果仅为线性估算，仅供参考。"
+            f"预计差额 {_amt(f['projected_diff'], cur)}）{extra}。该结果仅为线性估算，仅供参考。"
         )
     return facts, "\n".join(lines)
 
@@ -188,10 +214,14 @@ def build_answer(db: Session, ledger: Ledger, member, text: str) -> tuple[dict, 
     cur = ledger.base_currency
     is_shared = ledger.type == "shared"
 
-    # 1) 预算
-    if any(k in text for k in ("预算", "超支")):
+    # 1) 预算 / 预算额度（平均每天可花多少、剩余天数）
+    asks_daily = any(k in text for k in ("每天可花", "每日可花", "日均额度", "还能花多少", "剩余天数")) or (
+        any(k in text for k in ("平均每天", "每天花多少", "每天能花", "每天最多"))
+        and any(k in text for k in ("以后", "未来", "剩余", "还剩", "不超", "不超出", "预算", "还能"))
+    )
+    if any(k in text for k in ("预算", "超支")) or asks_daily:
         ov = budget_service.budget_overview(db, ledger, today)
-        facts, ans = _answer_budget(ledger, ov["items"], category, text)
+        facts, ans = _answer_budget(ledger, ov["items"], category, text, focus_allowance=asks_daily)
         facts["date"] = ov["date"]
         return facts, ans
     # 2) 预测
@@ -316,19 +346,47 @@ def period_type_cn(p: str) -> str:
     return {"week": "本周", "month": "本月", "year": "今年"}.get(p, p)
 
 
-def _narrate(db: Session, ledger: Ledger, message: str, facts: dict, template: str) -> tuple[str, str]:
+def _narrate(db: Session, ledger: Ledger, message: str, facts: dict, template: str,
+             history: str = "") -> tuple[str, str]:
     if llm_is_configured(db) and settings_service.get_setting(db, "ai_enabled", True):
         system = (
-            "你是记账应用「小黄账」的财务助手。只能依据给定的结构化统计事实用简洁中文回答用户问题，"
-            "不得编造数字，也不要自行重新计算或推测；金额、日期、占比必须与事实一致；"
+            "你是记账应用「小黄账」的财务助手。只能依据给定的结构化统计事实用简洁中文回答用户问题。"
+            "金额、日期、占比必须与事实一致，不得编造数字；可以基于事实中的数字做加总、差值、除法等简单计算，并写明计算口径；"
+            "如果事实不足以回答，请直接说明缺少什么信息；"
             "如果事实中有 missing_rates 或 unconverted，必须说明这些币种未计入合计；"
-            "如果需要给建议，只能给出一般性、非投顾式的消费提醒。回答控制在 3-5 句话。"
+            "如果需要给建议，只能给出一般性、非投顾式的消费提醒。回答控制在 3-6 句话。"
         )
         user = f"用户问题：{message}\n结构化事实(JSON)：{json.dumps(facts, ensure_ascii=False)}"
+        if history:
+            user = f"最近对话（仅用于理解追问的指代，数字仍需以本轮事实为准）：\n{history}\n\n{user}"
         text, err = chat_text(system, user, db=db)
         if text and text.strip():
             return text.strip(), "llm"
     return template, "template"
+
+
+def _is_budget_followup(text: str) -> bool:
+    """识别“你计算一下”“除一下不就知道了吗”这类承接上一轮预算的追问。"""
+    if len(text) > 80:
+        return False
+    return any(k in text for k in (
+        "计算一下", "算一下", "算算", "除一下", "除以", "你除", "你算", "帮我算", "再算",
+        "继续", "然后呢", "那每天", "那还剩", "那平均",
+    ))
+
+
+def _recent_dialogue(db: Session, conversation_id: int, limit: int = 6) -> str:
+    rows = db.scalars(
+        select(AiMessage)
+        .where(AiMessage.conversation_id == conversation_id)
+        .order_by(AiMessage.id.desc())
+        .limit(limit)
+    ).all()
+    lines = []
+    for m in reversed(rows):
+        who = "用户" if m.role == "user" else "助手"
+        lines.append(f"{who}：{(m.content or '').strip()[:200]}")
+    return "\n".join(lines)
 
 
 def chat(db: Session, user: User, payload: AssistantChatIn) -> dict:
@@ -354,10 +412,33 @@ def chat(db: Session, user: User, payload: AssistantChatIn) -> dict:
         )
         db.add(conv)
         db.flush()
-    facts, template = build_answer(db, ledger, member, message)
-    answer, generated_by = _narrate(db, ledger, message, facts, template)
+    facts = template = None
+    history = _recent_dialogue(db, conv.id) if conv.id else ""
+    # 追问（如“你计算一下啊”）：承接上一轮预算话题，直接给出剩余天数与每天可花额度
+    if _is_budget_followup(message) and conv.id:
+        prev = db.scalar(
+            select(AiMessage)
+            .where(
+                AiMessage.conversation_id == conv.id,
+                AiMessage.role == "assistant",
+                AiMessage.facts.is_not(None),
+            )
+            .order_by(AiMessage.id.desc())
+            .limit(1)
+        )
+        prev_facts = prev.facts if prev is not None and isinstance(prev.facts, dict) else None
+        if prev_facts and isinstance(prev_facts.get("budgets"), list) and prev_facts["budgets"]:
+            ov = budget_service.budget_overview(db, ledger, local_today(ledger.timezone))
+            facts, template = _answer_budget(ledger, ov["items"], None, message, focus_allowance=True)
+            facts["date"] = ov["date"]
+            facts["follow_up"] = True
+    if facts is None:
+        facts, template = build_answer(db, ledger, member, message)
+    answer, generated_by = _narrate(db, ledger, message, facts, template, history=history)
     db.add(AiMessage(conversation_id=conv.id, role="user", content=message))
-    assistant = AiMessage(conversation_id=conv.id, role="assistant", content=answer, facts=facts)
+    assistant = AiMessage(
+        conversation_id=conv.id, role="assistant", content=answer, facts=facts, generated_by=generated_by
+    )
     db.add(assistant)
     conv.updated_at = utcnow()
     db.commit()

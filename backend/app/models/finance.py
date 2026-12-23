@@ -129,6 +129,7 @@ class AiMessage(Base):
     role: Mapped[str] = mapped_column(String(16))  # user | assistant
     content: Mapped[str] = mapped_column(Text)
     facts: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    generated_by: Mapped[str | None] = mapped_column(String(16), nullable=True)  # llm | template
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
 
